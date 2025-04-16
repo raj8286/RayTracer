@@ -3,6 +3,7 @@
 
 #include "hittable.h"
 #include "color.h"
+#include "material.h"
 
 class camera {
   public:
@@ -95,14 +96,12 @@ class camera {
       hit_record rec;
 
       if (world.hit(r, interval(0.001, infinity), rec)) {
-        // Center: P+n
-        // Random point S on unit sphere, S = P+n+u
-        // direction from P to random point point S, d = S-P = P+n+u-P = n+u
-        // therefore, vec3 direction = rec.normal + random_unit_vector();
-        
-        vec3 direction = rec.normal + random_unit_vector();
-        return 0.5 * ray_color(ray(rec.p, direction), depth-1, world);
-      }
+        ray scattered;
+        color attenuation;
+        if (rec.mat->scatter(r, rec, attenuation, scattered))
+            return attenuation * ray_color(scattered, depth-1, world);
+        return color(0,0,0);
+    }
 
       vec3 unit_direction = unit_vector(r.direction());
       auto a = 0.5*(unit_direction.y() + 1.0);
