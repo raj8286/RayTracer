@@ -4,6 +4,9 @@
 #include "hittable.h"
 #include "color.h"
 #include "material.h"
+#include "hittable_list.h"
+#include <thread>
+#include <vector>
 
 class camera {
   public:
@@ -20,25 +23,51 @@ class camera {
     double defocus_angle = 0;  // Variation angle of rays through each pixel
     double focus_dist = 10;    // Distance from camera lookfrom point to plane of perfect focus
     
-    void render(const hittable& world) {
-      initialize();
+    void render(const hittable_list &world) {
+      initialise();
+      
+      FILE *fp = fopen("image.ppm", "w");
+      std::clog << "Rendering...\n";
 
-      std::cout << "P3\n" << image_width << ' ' << image_height << "\n255\n";
+      std::vector<color> image_data(image_width * image_height);
 
+      const int num_threads = std::thread::hardware_concurrency();
+      std::vector<std::thread> threads;
+      
+      int lines_per_thread = image_height / num_threads;
+
+      for (int t = 0; t < num_threads; ++t) {
+          int start_line = t * lines_per_thread;
+          int end_line = (t == num_threads - 1) ? image_height : start_line + lines_per_thread;
+
+          threads.emplace_back([this, start_line, end_line, &image_data, &world] {
+              for (int j = start_line; j < end_line; ++j) {
+                  for (int i = 0; i < image_width; ++i) {
+                      color pixel_color(0, 0, 0);
+                      for (int sample = 0; sample < samples_per_pixel; ++sample) {
+                          ray r = get_ray(i, j);
+                          pixel_color += ray_color(r, max_depth, world);
+                      }
+                      image_data[j * image_width + i] = pixel_samples_scale * pixel_color;
+                  }
+              }
+          });
+      }
+      
+      for (auto& t : threads) {
+          t.join();
+      }
+
+      fprintf(fp, "P3\n%d %d\n255\n", image_width, image_height);
+      // std::cout << "P3\n" << image_width << ' ' << image_height << "\n255\n";
       for (int j = 0; j < image_height; j++) {
-          std::clog << "\rScanlines remaining: " << (image_height - j) << ' ' << std::flush;
           for (int i = 0; i < image_width; i++) {
-            color pixel_color(0,0,0);
-            for (int sample = 0; sample < samples_per_pixel; sample++) {
-                ray r = get_ray(i, j);
-                pixel_color += ray_color(r, max_depth, world);
-            }
-            write_color(std::cout, pixel_samples_scale * pixel_color);
+              write_color(fp, image_data[j * image_width + i]);
           }
       }
 
-      std::clog << "\rDone.                 \n";
-    }
+      std::clog << "Done.\n";
+  }
 
   private:
     int    image_height;   // Rendered image height
@@ -51,7 +80,7 @@ class camera {
     vec3   defocus_disk_u;       // Defocus disk horizontal radius
     vec3   defocus_disk_v;       // Defocus disk vertical radius
 
-    void initialize() {
+    void initialise() {
       image_height = int(image_width / aspect_ratio);
       image_height = (image_height < 1) ? 1 : image_height;
 
